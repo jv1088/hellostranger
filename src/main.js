@@ -25,6 +25,8 @@ let activePrivateUser = null;
 let authMode = 'signin';
 let rooms = [];
 
+let pendingPrivateInbox = false;
+
 const presenceKey = globalThis.crypto?.randomUUID
   ? globalThis.crypto.randomUUID()
   : `hs-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -62,8 +64,8 @@ function isRegisteredSession() {
 function currentName() {
   if (isRegisteredSession()) {
     return (
-      session.user.email?.split('@')[0] ||
       session.user.user_metadata?.display_name ||
+      session.user.email?.split('@')[0] ||
       'Member'
     ).trim().slice(0, 24);
   }
@@ -110,7 +112,10 @@ function formatTime(value) {
 // ------------------------------------
 
 async function ensureGuestSession() {
-  if (!supabase) return false;
+  if (!supabase) {
+    toast('Chat is currently unavailable. Please try again later.');
+    return false;
+  }
 
   if (session?.user?.id) return true;
 
@@ -139,11 +144,7 @@ async function ensureGuestSession() {
 
 function getPresenceUsers(roomId) {
   const state = presenceData.get(roomId) || {};
-
   const users = Object.values(state).flat();
-
-  // A visitor may have multiple tabs open.
-  // Show one entry per authenticated user.
   const unique = new Map();
 
   users.forEach(user => {
@@ -199,10 +200,7 @@ async function trackPresence(roomId) {
 
   if (!channel || !presenceSubscribed.has(roomId)) return;
 
-  if (!session?.user?.id) {
-    console.warn('Cannot track presence without a user identity.');
-    return;
-  }
+  if (!session?.user?.id) return;
 
   const visitor = {
     display_name: currentName(),
@@ -256,7 +254,6 @@ function createPresenceChannel(room) {
   channel.subscribe(async status => {
     if (status === 'SUBSCRIBED') {
       presenceSubscribed.add(room.id);
-
       presenceData.set(room.id, channel.presenceState());
 
       renderRooms();
@@ -282,7 +279,6 @@ function createPresenceChannel(room) {
 
 function ensurePresenceChannels() {
   if (!supabase) return;
-
   rooms.forEach(createPresenceChannel);
 }
 
@@ -416,7 +412,6 @@ function openAuth(mode = 'signin') {
       : 'Already have an account? Sign in';
 
   $('authMessage').textContent = '';
-
   $('authDialog').showModal();
 }
 
@@ -438,7 +433,6 @@ async function joinRoom(id) {
     return;
   }
 
-  // Every guest needs a unique Supabase identity.
   if (!session && !(await ensureGuestSession())) return;
 
   if (activeRoom && activeRoom.id !== room.id) {
@@ -565,16 +559,26 @@ async function loadMessages(roomId) {
 // PRIVATE MESSAGING: INBOX
 // ------------------------------------
 
-function openPrivateInbox() {
-  if (!session?.user?.id) {
-    toast('Join as a guest or sign in to use private messages.');
+async function openPrivateInbox() {
+  if (!supabase) {
+    toast('Private messaging is currently unavailable.');
     return;
+  }
+
+  if (!session?.user?.id) {
+    if (!guestName) {
+      pendingPrivateInbox = true;
+      $('nameDialog').showModal();
+      return;
+    }
+
+    if (!(await ensureGuestSession())) return;
   }
 
   $('privateDialog').showModal();
   showInbox();
   subscribePrivateMessages();
-  loadInbox();
+  await loadInbox();
 }
 
 function showInbox() {
@@ -587,7 +591,7 @@ function showInbox() {
   $('privateMessageInput').value = '';
 }
 
-function showPrivateConversation(userId, name) {
+async function showPrivateConversation(userId, name) {
   if (!validUserId(userId) || userId === session?.user?.id) return;
 
   activePrivateUser = {
@@ -602,18 +606,17 @@ function showPrivateConversation(userId, name) {
   $('privateMessages').innerHTML =
     '<div class="empty-chat">Loading private conversation...</div>';
 
-  loadPrivateConversation();
+  await loadPrivateConversation();
 }
 
 async function loadInbox() {
-  if (!session?.user?.id) return;
+  if (!session?.user?.id || !supabase) return;
 
   const list = $('conversationList');
+  const uid = session.user.id;
 
   list.innerHTML =
     '<div class="empty-chat">Loading conversations...</div>';
-
-  const uid = session.user.id;
 
   const { data, error } = await supabase
     .from('private_messages')
@@ -628,6 +631,9 @@ async function loadInbox() {
       `<div class="empty-chat">Unable to load inbox: ${safe(error.message)}</div>`;
     return;
   }
+
+  // Ignore a response if the account changed while it was loading.
+  if (session?.user?.id !== uid) return;
 
   const latestByUser = new Map();
 
@@ -682,7 +688,7 @@ async function loadInbox() {
 // ------------------------------------
 
 async function loadPrivateConversation() {
-  if (!activePrivateUser || !session?.user?.id) return;
+  if (!activePrivateUser || !session?.user?.id || !supabase) return;
 
   const uid = session.user.id;
   const targetId = activePrivateUser.id;
@@ -702,6 +708,12 @@ async function loadPrivateConversation() {
       `<div class="empty-chat">Unable to load messages: ${safe(error.message)}</div>`;
     return;
   }
+
+  // Prevent an older request from replacing a newer conversation.
+  if (
+    session?.user?.id !== uid ||
+    activePrivateUser?.id !== targetId
+  ) return;
 
   renderPrivateMessages(data || []);
 }
@@ -742,7 +754,7 @@ function renderPrivateMessages(messages) {
 async function sendPrivateMessage(event) {
   event.preventDefault();
 
-  if (!activePrivateUser || !session?.user?.id) return;
+  if (!activePrivateUser || !session?.user?.id || !supabase) return;
 
   const input = $('privateMessageInput');
   const body = input.value.trim();
@@ -781,6 +793,9 @@ async function sendPrivateMessage(event) {
 
     await loadPrivateConversation();
     await loadInbox();
+  } catch (error) {
+    console.error('Unexpected private message error:', error);
+    toast('Something went wrong while sending your private message.');
   } finally {
     if (button) button.disabled = false;
   }
@@ -790,14 +805,26 @@ async function sendPrivateMessage(event) {
 // PRIVATE MESSAGE REALTIME
 // ------------------------------------
 
+async function removePrivateSubscription() {
+  if (!privateChannel || !supabase) return;
+
+  const oldChannel = privateChannel;
+  privateChannel = null;
+
+  await supabase.removeChannel(oldChannel);
+}
+
 function subscribePrivateMessages() {
-  if (!supabase || !session?.user?.id) return;
+  if (
+    !supabase ||
+    !session?.user?.id ||
+    !$('privateDialog').open
+  ) return;
 
   const uid = session.user.id;
 
   if (privateChannel) {
-    supabase.removeChannel(privateChannel);
-    privateChannel = null;
+    removePrivateSubscription();
   }
 
   privateChannel = supabase
@@ -810,9 +837,7 @@ function subscribePrivateMessages() {
         table: 'private_messages',
         filter: `recipient_id=eq.${uid}`
       },
-      async payload => {
-        await handlePrivateMessageUpdate(payload.new);
-      }
+      payload => handlePrivateMessageUpdate(payload.new)
     )
     .on(
       'postgres_changes',
@@ -822,9 +847,7 @@ function subscribePrivateMessages() {
         table: 'private_messages',
         filter: `sender_id=eq.${uid}`
       },
-      async payload => {
-        await handlePrivateMessageUpdate(payload.new);
-      }
+      payload => handlePrivateMessageUpdate(payload.new)
     )
     .subscribe(status => {
       if (status === 'CHANNEL_ERROR') {
@@ -835,7 +858,7 @@ function subscribePrivateMessages() {
 }
 
 async function handlePrivateMessageUpdate(message) {
-  if (!message) return;
+  if (!message || !session?.user?.id) return;
 
   await loadInbox();
 
@@ -850,7 +873,7 @@ async function handlePrivateMessageUpdate(message) {
   }
 
   if (
-    message.recipient_id === session?.user?.id &&
+    message.recipient_id === session.user.id &&
     $('privateDialog').open
   ) {
     toast(`New private message from ${message.sender_name}`);
@@ -868,20 +891,25 @@ $('countryFilter').addEventListener('change', renderRooms);
 // ONLINE USER CLICK: OPEN PRIVATE CHAT
 // ------------------------------------
 
-$('presenceUsers').addEventListener('click', event => {
+$('presenceUsers').addEventListener('click', async event => {
   const button = event.target.closest('[data-private-user]');
 
   if (!button || button.disabled) return;
 
-  showPrivateConversation(
-    button.dataset.privateUser,
-    button.dataset.privateName
-  );
+  if (!session?.user?.id) {
+    toast('Please join as a guest or sign in first.');
+    return;
+  }
 
   if (!$('privateDialog').open) {
     $('privateDialog').showModal();
     subscribePrivateMessages();
   }
+
+  await showPrivateConversation(
+    button.dataset.privateUser,
+    button.dataset.privateName
+  );
 });
 
 // ------------------------------------
@@ -894,9 +922,9 @@ $('privateClose').addEventListener('click', () => {
   $('privateDialog').close();
 });
 
-$('backToInbox').addEventListener('click', () => {
+$('backToInbox').addEventListener('click', async () => {
   showInbox();
-  loadInbox();
+  await loadInbox();
 });
 
 $('privateMessageForm').addEventListener(
@@ -904,12 +932,12 @@ $('privateMessageForm').addEventListener(
   sendPrivateMessage
 );
 
-$('conversationList').addEventListener('click', event => {
+$('conversationList').addEventListener('click', async event => {
   const button = event.target.closest('[data-inbox-user]');
 
   if (!button) return;
 
-  showPrivateConversation(
+  await showPrivateConversation(
     button.dataset.inboxUser,
     button.dataset.inboxName
   );
@@ -920,8 +948,6 @@ $('conversationList').addEventListener('click', event => {
 // ------------------------------------
 
 $('authButton').addEventListener('click', async () => {
-  // Guests should be able to register without losing
-  // their anonymous identity and private message history.
   if (isRegisteredSession() && supabase) {
     const { error } = await supabase.auth.signOut();
 
@@ -933,8 +959,12 @@ $('authButton').addEventListener('click', async () => {
     session = null;
     updateIdentity();
 
+    if ($('privateDialog').open) {
+      $('privateDialog').close();
+    }
+
     if (activeRoom) {
-      await trackPresence(activeRoom.id);
+      await untrackPresence(activeRoom.id);
     }
 
     toast('You have signed out.');
@@ -962,20 +992,24 @@ $('authForm').addEventListener('submit', async event => {
 
   let result;
 
-  if (authMode === 'signup' && isAnonymousSession()) {
-    // Upgrade the anonymous guest account instead of
-    // creating a new identity. This preserves its messages.
-    result = await supabase.auth.updateUser({
-      email,
-      password
-    });
-  } else if (authMode === 'signup') {
-    result = await supabase.auth.signUp({ email, password });
-  } else {
-    result = await supabase.auth.signInWithPassword({
-      email,
-      password
-    });
+  try {
+    if (authMode === 'signup' && isAnonymousSession()) {
+      result = await supabase.auth.updateUser({
+        email,
+        password
+      });
+    } else if (authMode === 'signup') {
+      result = await supabase.auth.signUp({ email, password });
+    } else {
+      result = await supabase.auth.signInWithPassword({
+        email,
+        password
+      });
+    }
+  } catch (error) {
+    $('authSubmit').disabled = false;
+    $('authMessage').textContent = error.message || 'Authentication failed.';
+    return;
   }
 
   $('authSubmit').disabled = false;
@@ -1007,7 +1041,9 @@ $('authForm').addEventListener('submit', async event => {
     renderPresencePanel(activeRoom.id);
   }
 
-  subscribePrivateMessages();
+  if ($('privateDialog').open) {
+    subscribePrivateMessages();
+  }
 
   toast(authMode === 'signup'
     ? 'Account created. Welcome!'
@@ -1048,10 +1084,15 @@ $('guestForm').addEventListener('submit', async event => {
   const pendingRoom = event.currentTarget.dataset.pendingRoom;
   delete event.currentTarget.dataset.pendingRoom;
 
+  const shouldOpenInbox = pendingPrivateInbox;
+  pendingPrivateInbox = false;
+
   toast(`Welcome, ${guestName}`);
 
   if (pendingRoom) {
     joinRoom(pendingRoom);
+  } else if (shouldOpenInbox) {
+    openPrivateInbox();
   }
 });
 
@@ -1109,7 +1150,6 @@ $('createForm').addEventListener('submit', async event => {
   event.currentTarget.reset();
 
   toast('Your room is live!');
-
   joinRoom(data.id);
 });
 
@@ -1196,12 +1236,7 @@ $('closeChat').addEventListener('click', () => {
 
 $('privateDialog').addEventListener('close', async () => {
   activePrivateUser = null;
-
-  if (privateChannel && supabase) {
-    const oldChannel = privateChannel;
-    privateChannel = null;
-    await supabase.removeChannel(oldChannel);
-  }
+  await removePrivateSubscription();
 });
 
 // ------------------------------------
@@ -1223,9 +1258,13 @@ if (supabase) {
       }, 0);
     }
 
-    if (session?.user?.id) {
+    if ($('privateDialog').open && session?.user?.id) {
       setTimeout(() => {
         subscribePrivateMessages();
+      }, 0);
+    } else if (!session?.user?.id && privateChannel) {
+      setTimeout(() => {
+        removePrivateSubscription();
       }, 0);
     }
   });
@@ -1251,10 +1290,6 @@ async function initializeApp() {
   await refreshSession();
   updateIdentity();
   await loadRooms();
-
-  if (session?.user?.id) {
-    subscribePrivateMessages();
-  }
 }
 
 initializeApp();
