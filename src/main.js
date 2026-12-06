@@ -14,21 +14,21 @@ const supabase = configured
   ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY)
   : null;
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
 
 let session = null;
 let guestName = localStorage.getItem('hs_guest_name') || '';
 let activeRoom = null;
 let messageChannel = null;
+let privateChannel = null;
+let activePrivateUser = null;
 let authMode = 'signin';
 let rooms = [];
 
-// Unique identity for each browser tab.
 const presenceKey = globalThis.crypto?.randomUUID
   ? globalThis.crypto.randomUUID()
   : `hs-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-// Presence channels, one per public room.
 const presenceChannels = new Map();
 const presenceData = new Map();
 const presenceSubscribed = new Set();
@@ -51,22 +51,35 @@ function toast(message) {
   setTimeout(() => $('toast').classList.remove('show'), 3000);
 }
 
+function isAnonymousSession() {
+  return Boolean(session?.user?.is_anonymous);
+}
+
+function isRegisteredSession() {
+  return Boolean(session?.user && !isAnonymousSession());
+}
+
 function currentName() {
-  return (
-    session?.user?.email?.split('@')[0] ||
-    guestName ||
-    'Guest'
-  ).trim().slice(0, 24);
+  if (isRegisteredSession()) {
+    return (
+      session.user.email?.split('@')[0] ||
+      session.user.user_metadata?.display_name ||
+      'Member'
+    ).trim().slice(0, 24);
+  }
+
+  return (guestName || 'Guest').trim().slice(0, 24);
 }
 
 function updateIdentity() {
-  $('identity').textContent = session
+  $('identity').textContent = isRegisteredSession()
     ? `Signed in · ${currentName()}`
     : guestName
       ? `Guest · ${guestName}`
       : 'Browsing as guest';
 
-  $('authButton').textContent = session ? 'Sign out' : 'Sign in';
+  $('authButton').textContent =
+    isRegisteredSession() ? 'Sign out' : 'Sign in';
 }
 
 function safe(s = '') {
@@ -79,6 +92,47 @@ function safe(s = '') {
   }[c]));
 }
 
+function validUserId(id) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    String(id || '')
+  );
+}
+
+function formatTime(value) {
+  return new Date(value).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
+// ------------------------------------
+// GUEST AUTHENTICATION
+// ------------------------------------
+
+async function ensureGuestSession() {
+  if (!supabase) return false;
+
+  if (session?.user?.id) return true;
+
+  if (!guestName) return false;
+
+  const { data, error } = await supabase.auth.signInAnonymously();
+
+  if (error) {
+    console.error('Anonymous sign-in error:', error);
+    toast(`Guest access error: ${error.message}`);
+    return false;
+  }
+
+  session = data.session;
+
+  updateIdentity();
+
+  console.log('Guest session created:', session?.user?.id);
+
+  return Boolean(session?.user?.id);
+}
+
 // ------------------------------------
 // LIVE PRESENCE
 // ------------------------------------
@@ -86,9 +140,21 @@ function safe(s = '') {
 function getPresenceUsers(roomId) {
   const state = presenceData.get(roomId) || {};
 
-  return Object.values(state)
-    .flat()
-    .filter(user => user && user.display_name);
+  const users = Object.values(state).flat();
+
+  // A visitor may have multiple tabs open.
+  // Show one entry per authenticated user.
+  const unique = new Map();
+
+  users.forEach(user => {
+    if (!user || !user.display_name || !user.user_id) return;
+
+    if (!unique.has(user.user_id)) {
+      unique.set(user.user_id, user);
+    }
+  });
+
+  return [...unique.values()];
 }
 
 function getOnlineCount(roomId) {
@@ -101,47 +167,53 @@ function renderPresencePanel(roomId) {
   const countElement = $('presenceCount');
   const usersElement = $('presenceUsers');
 
-  if (!countElement || !usersElement) {
-    console.error('Presence HTML elements are missing.');
-    return;
-  }
+  if (!countElement || !usersElement) return;
 
   const users = getPresenceUsers(roomId);
 
   countElement.textContent = `${users.length} online`;
 
   usersElement.innerHTML = users.length
-    ? users.map(user => `
-        <span class="presence-user">
-          <span class="presence-user-dot"></span>
-          ${safe(user.display_name)}
-        </span>
-      `).join('')
+    ? users.map(user => {
+        const isMe = user.user_id === session?.user?.id;
+
+        return `
+          <button
+            type="button"
+            class="presence-user"
+            data-private-user="${safe(user.user_id)}"
+            data-private-name="${safe(user.display_name)}"
+            ${isMe ? 'disabled aria-label="You"' : 'aria-label="Message ' + safe(user.display_name) + '"'}
+            title="${isMe ? 'You' : 'Send a private message'}"
+          >
+            <span class="presence-user-dot"></span>
+            <span>${safe(user.display_name)}${isMe ? ' (You)' : ''}</span>
+          </button>
+        `;
+      }).join('')
     : '<span class="presence-empty">No one is here yet.</span>';
 }
 
 async function trackPresence(roomId) {
   const channel = presenceChannels.get(roomId);
 
-  if (!channel || !presenceSubscribed.has(roomId)) {
-    console.log('Presence not ready yet:', roomId);
+  if (!channel || !presenceSubscribed.has(roomId)) return;
+
+  if (!session?.user?.id) {
+    console.warn('Cannot track presence without a user identity.');
     return;
   }
 
   const visitor = {
     display_name: currentName(),
-    user_id: session?.user?.id || null,
+    user_id: session.user.id,
     online_at: new Date().toISOString()
   };
-
-  console.log('Tracking visitor:', visitor);
 
   const { error } = await channel.track(visitor);
 
   if (error) {
     console.error('PRESENCE TRACK ERROR:', error);
-  } else {
-    console.log('PRESENCE TRACK SUCCESS:', visitor.display_name);
   }
 }
 
@@ -154,15 +226,11 @@ async function untrackPresence(roomId) {
 
   if (error) {
     console.error('PRESENCE UNTRACK ERROR:', error);
-  } else {
-    console.log('PRESENCE UNTRACK SUCCESS:', roomId);
   }
 }
 
 function createPresenceChannel(room) {
   if (!supabase || presenceChannels.has(room.id)) return;
-
-  console.log('Creating Presence channel:', room.name);
 
   const channel = supabase.channel(
     `room-presence-${room.id}`,
@@ -175,27 +243,17 @@ function createPresenceChannel(room) {
     }
   );
 
-  channel.on(
-    'presence',
-    { event: 'sync' },
-    () => {
-      const state = channel.presenceState();
+  channel.on('presence', { event: 'sync' }, () => {
+    presenceData.set(room.id, channel.presenceState());
 
-      console.log('PRESENCE SYNC:', room.name, state);
+    renderRooms();
 
-      presenceData.set(room.id, state);
-
-      renderRooms();
-
-      if (activeRoom?.id === room.id) {
-        renderPresencePanel(room.id);
-      }
+    if (activeRoom?.id === room.id) {
+      renderPresencePanel(room.id);
     }
-  );
+  });
 
   channel.subscribe(async status => {
-    console.log('PRESENCE STATUS:', room.name, status);
-
     if (status === 'SUBSCRIBED') {
       presenceSubscribed.add(room.id);
 
@@ -214,12 +272,7 @@ function createPresenceChannel(room) {
       status === 'TIMED_OUT' ||
       status === 'CLOSED'
     ) {
-      console.error(
-        'PRESENCE CONNECTION PROBLEM:',
-        room.name,
-        status
-      );
-
+      console.error('Presence connection problem:', room.name, status);
       presenceSubscribed.delete(room.id);
     }
   });
@@ -230,9 +283,7 @@ function createPresenceChannel(room) {
 function ensurePresenceChannels() {
   if (!supabase) return;
 
-  rooms.forEach(room => {
-    createPresenceChannel(room);
-  });
+  rooms.forEach(createPresenceChannel);
 }
 
 // ------------------------------------
@@ -279,7 +330,7 @@ function renderRooms() {
           </article>
         `;
       }).join('')
-    : '<div class="empty-state">No public rooms found. Try another search or create a new room.</div>';
+    : '<div class="empty-state">No public rooms found. Try another search or create a new one.</div>';
 
   document.querySelectorAll('[data-room]').forEach(button => {
     button.addEventListener('click', () => {
@@ -291,10 +342,8 @@ function renderRooms() {
 async function loadRooms() {
   if (!supabase) {
     rooms = [];
-
     $('roomNote').textContent =
       'Supabase is not configured. Check your Vercel environment variables.';
-
     renderRooms();
     return;
   }
@@ -309,12 +358,8 @@ async function loadRooms() {
 
   if (error) {
     console.error('Room loading error:', error);
-
     rooms = [];
-
-    $('roomNote').textContent =
-      `Unable to load rooms: ${error.message}`;
-
+    $('roomNote').textContent = `Unable to load rooms: ${error.message}`;
     renderRooms();
     return;
   }
@@ -329,8 +374,6 @@ async function loadRooms() {
     : 'No communities found yet. Create the first one.';
 
   renderRooms();
-
-  // Subscribe to Presence in every public room.
   ensurePresenceChannels();
 }
 
@@ -357,9 +400,7 @@ function openAuth(mode = 'signin') {
   authMode = mode;
 
   $('authTitle').textContent =
-    mode === 'signin'
-      ? 'Come on in.'
-      : 'Create your account.';
+    mode === 'signin' ? 'Come on in.' : 'Create your account.';
 
   $('authSubtitle').textContent =
     mode === 'signin'
@@ -380,7 +421,7 @@ function openAuth(mode = 'signin') {
 }
 
 // ------------------------------------
-// JOIN ROOM
+// JOIN PUBLIC ROOM
 // ------------------------------------
 
 async function joinRoom(id) {
@@ -397,6 +438,9 @@ async function joinRoom(id) {
     return;
   }
 
+  // Every guest needs a unique Supabase identity.
+  if (!session && !(await ensureGuestSession())) return;
+
   if (activeRoom && activeRoom.id !== room.id) {
     await untrackPresence(activeRoom.id);
   }
@@ -406,7 +450,6 @@ async function joinRoom(id) {
   createPresenceChannel(room);
 
   $('chatTitle').textContent = room.name;
-
   $('chatSubtitle').textContent =
     `${room.city}, ${room.country} · Be kind. Keep it welcoming.`;
 
@@ -414,7 +457,6 @@ async function joinRoom(id) {
     '<div class="empty-chat">Loading conversation...</div>';
 
   $('presenceCount').textContent = 'Connecting...';
-
   $('presenceUsers').innerHTML =
     '<span class="presence-empty">Connecting to room...</span>';
 
@@ -432,10 +474,7 @@ async function joinRoom(id) {
     return;
   }
 
-  // Track immediately if already subscribed.
-  // Otherwise the SUBSCRIBED callback will track the visitor.
   await trackPresence(room.id);
-
   await loadMessages(room.id);
 
   messageChannel = supabase
@@ -457,7 +496,7 @@ async function joinRoom(id) {
     .subscribe(status => {
       if (status === 'CHANNEL_ERROR') {
         console.error('Realtime message subscription failed.');
-        toast('Live message updates are unavailable. Check Supabase Realtime settings.');
+        toast('Live message updates are unavailable.');
       }
     });
 
@@ -465,7 +504,7 @@ async function joinRoom(id) {
 }
 
 // ------------------------------------
-// MESSAGES
+// PUBLIC MESSAGES
 // ------------------------------------
 
 function appendMessage(m) {
@@ -484,21 +523,15 @@ function appendMessage(m) {
 
   const meta = document.createElement('div');
   meta.className = 'message-meta';
-
   meta.textContent =
-    `${m.display_name || 'Guest'} · ${new Date(m.created_at).toLocaleTimeString([], {
-      hour: 'numeric',
-      minute: '2-digit'
-    })}`;
+    `${m.display_name || 'Guest'} · ${formatTime(m.created_at)}`;
 
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
   bubble.textContent = m.body;
 
   div.append(meta, bubble);
-
   messages.append(div);
-
   messages.scrollTop = messages.scrollHeight;
 }
 
@@ -512,10 +545,8 @@ async function loadMessages(roomId) {
 
   if (error) {
     console.error('Message loading error:', error);
-
     $('messages').innerHTML =
       `<div class="empty-chat">Unable to load messages: ${safe(error.message)}</div>`;
-
     return;
   }
 
@@ -524,11 +555,306 @@ async function loadMessages(roomId) {
   if (!data || !data.length) {
     $('messages').innerHTML =
       '<div class="empty-chat">No messages yet. Be the first to say hello.</div>';
-
     return;
   }
 
   data.forEach(appendMessage);
+}
+
+// ------------------------------------
+// PRIVATE MESSAGING: INBOX
+// ------------------------------------
+
+function openPrivateInbox() {
+  if (!session?.user?.id) {
+    toast('Join as a guest or sign in to use private messages.');
+    return;
+  }
+
+  $('privateDialog').showModal();
+  showInbox();
+  subscribePrivateMessages();
+  loadInbox();
+}
+
+function showInbox() {
+  activePrivateUser = null;
+
+  $('inboxView').hidden = false;
+  $('privateChatView').hidden = true;
+
+  $('privateMessages').innerHTML = '';
+  $('privateMessageInput').value = '';
+}
+
+function showPrivateConversation(userId, name) {
+  if (!validUserId(userId) || userId === session?.user?.id) return;
+
+  activePrivateUser = {
+    id: userId,
+    name: String(name || 'HelloStranger').slice(0, 24)
+  };
+
+  $('inboxView').hidden = true;
+  $('privateChatView').hidden = false;
+
+  $('privateChatTitle').textContent = activePrivateUser.name;
+  $('privateMessages').innerHTML =
+    '<div class="empty-chat">Loading private conversation...</div>';
+
+  loadPrivateConversation();
+}
+
+async function loadInbox() {
+  if (!session?.user?.id) return;
+
+  const list = $('conversationList');
+
+  list.innerHTML =
+    '<div class="empty-chat">Loading conversations...</div>';
+
+  const uid = session.user.id;
+
+  const { data, error } = await supabase
+    .from('private_messages')
+    .select('*')
+    .or(`sender_id.eq.${uid},recipient_id.eq.${uid}`)
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  if (error) {
+    console.error('Private inbox error:', error);
+    list.innerHTML =
+      `<div class="empty-chat">Unable to load inbox: ${safe(error.message)}</div>`;
+    return;
+  }
+
+  const latestByUser = new Map();
+
+  (data || []).forEach(message => {
+    const otherId =
+      message.sender_id === uid
+        ? message.recipient_id
+        : message.sender_id;
+
+    const otherName =
+      message.sender_id === uid
+        ? message.recipient_name
+        : message.sender_name;
+
+    if (!latestByUser.has(otherId)) {
+      latestByUser.set(otherId, {
+        id: otherId,
+        name: otherName || 'HelloStranger',
+        body: message.body,
+        created_at: message.created_at
+      });
+    }
+  });
+
+  const conversations = [...latestByUser.values()];
+
+  if (!conversations.length) {
+    list.innerHTML =
+      '<div class="empty-chat">No private conversations yet. Select someone online to say hello.</div>';
+    return;
+  }
+
+  list.innerHTML = conversations.map(conversation => `
+    <button
+      type="button"
+      class="inbox-conversation"
+      data-inbox-user="${safe(conversation.id)}"
+      data-inbox-name="${safe(conversation.name)}"
+    >
+      <span class="inbox-avatar">${safe(conversation.name.charAt(0).toUpperCase())}</span>
+      <span class="inbox-conversation-content">
+        <strong>${safe(conversation.name)}</strong>
+        <span>${safe(conversation.body)}</span>
+      </span>
+      <time>${formatTime(conversation.created_at)}</time>
+    </button>
+  `).join('');
+}
+
+// ------------------------------------
+// PRIVATE MESSAGING: CONVERSATION
+// ------------------------------------
+
+async function loadPrivateConversation() {
+  if (!activePrivateUser || !session?.user?.id) return;
+
+  const uid = session.user.id;
+  const targetId = activePrivateUser.id;
+
+  const { data, error } = await supabase
+    .from('private_messages')
+    .select('*')
+    .or(
+      `and(sender_id.eq.${uid},recipient_id.eq.${targetId}),and(sender_id.eq.${targetId},recipient_id.eq.${uid})`
+    )
+    .order('created_at', { ascending: true })
+    .limit(300);
+
+  if (error) {
+    console.error('Private conversation error:', error);
+    $('privateMessages').innerHTML =
+      `<div class="empty-chat">Unable to load messages: ${safe(error.message)}</div>`;
+    return;
+  }
+
+  renderPrivateMessages(data || []);
+}
+
+function renderPrivateMessages(messages) {
+  const container = $('privateMessages');
+
+  container.innerHTML = '';
+
+  if (!messages.length) {
+    container.innerHTML =
+      '<div class="empty-chat">Say hello and start a private conversation.</div>';
+    return;
+  }
+
+  messages.forEach(message => {
+    const mine = message.sender_id === session?.user?.id;
+
+    const item = document.createElement('div');
+    item.className = `private-message${mine ? ' mine' : ''}`;
+
+    const meta = document.createElement('div');
+    meta.className = 'private-message-meta';
+    meta.textContent =
+      `${mine ? 'You' : message.sender_name} · ${formatTime(message.created_at)}`;
+
+    const bubble = document.createElement('div');
+    bubble.className = 'private-message-bubble';
+    bubble.textContent = message.body;
+
+    item.append(meta, bubble);
+    container.append(item);
+  });
+
+  container.scrollTop = container.scrollHeight;
+}
+
+async function sendPrivateMessage(event) {
+  event.preventDefault();
+
+  if (!activePrivateUser || !session?.user?.id) return;
+
+  const input = $('privateMessageInput');
+  const body = input.value.trim();
+
+  if (!body) return;
+
+  if (body.length > 1000) {
+    toast('Private messages must be 1,000 characters or fewer.');
+    return;
+  }
+
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+
+  if (button) button.disabled = true;
+
+  const payload = {
+    sender_id: session.user.id,
+    recipient_id: activePrivateUser.id,
+    sender_name: currentName(),
+    recipient_name: activePrivateUser.name,
+    body
+  };
+
+  try {
+    const { error } = await supabase
+      .from('private_messages')
+      .insert(payload);
+
+    if (error) {
+      console.error('Private message sending error:', error);
+      toast(`Message not sent: ${error.message}`);
+      return;
+    }
+
+    input.value = '';
+
+    await loadPrivateConversation();
+    await loadInbox();
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+// ------------------------------------
+// PRIVATE MESSAGE REALTIME
+// ------------------------------------
+
+function subscribePrivateMessages() {
+  if (!supabase || !session?.user?.id) return;
+
+  const uid = session.user.id;
+
+  if (privateChannel) {
+    supabase.removeChannel(privateChannel);
+    privateChannel = null;
+  }
+
+  privateChannel = supabase
+    .channel(`private-messages-${uid}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'private_messages',
+        filter: `recipient_id=eq.${uid}`
+      },
+      async payload => {
+        await handlePrivateMessageUpdate(payload.new);
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'private_messages',
+        filter: `sender_id=eq.${uid}`
+      },
+      async payload => {
+        await handlePrivateMessageUpdate(payload.new);
+      }
+    )
+    .subscribe(status => {
+      if (status === 'CHANNEL_ERROR') {
+        console.error('Private messaging Realtime subscription failed.');
+        toast('Private message live updates are unavailable.');
+      }
+    });
+}
+
+async function handlePrivateMessageUpdate(message) {
+  if (!message) return;
+
+  await loadInbox();
+
+  if (
+    activePrivateUser &&
+    (
+      message.sender_id === activePrivateUser.id ||
+      message.recipient_id === activePrivateUser.id
+    )
+  ) {
+    await loadPrivateConversation();
+  }
+
+  if (
+    message.recipient_id === session?.user?.id &&
+    $('privateDialog').open
+  ) {
+    toast(`New private message from ${message.sender_name}`);
+  }
 }
 
 // ------------------------------------
@@ -539,11 +865,64 @@ $('searchInput').addEventListener('input', renderRooms);
 $('countryFilter').addEventListener('change', renderRooms);
 
 // ------------------------------------
+// ONLINE USER CLICK: OPEN PRIVATE CHAT
+// ------------------------------------
+
+$('presenceUsers').addEventListener('click', event => {
+  const button = event.target.closest('[data-private-user]');
+
+  if (!button || button.disabled) return;
+
+  showPrivateConversation(
+    button.dataset.privateUser,
+    button.dataset.privateName
+  );
+
+  if (!$('privateDialog').open) {
+    $('privateDialog').showModal();
+    subscribePrivateMessages();
+  }
+});
+
+// ------------------------------------
+// INBOX EVENTS
+// ------------------------------------
+
+$('inboxButton').addEventListener('click', openPrivateInbox);
+
+$('privateClose').addEventListener('click', () => {
+  $('privateDialog').close();
+});
+
+$('backToInbox').addEventListener('click', () => {
+  showInbox();
+  loadInbox();
+});
+
+$('privateMessageForm').addEventListener(
+  'submit',
+  sendPrivateMessage
+);
+
+$('conversationList').addEventListener('click', event => {
+  const button = event.target.closest('[data-inbox-user]');
+
+  if (!button) return;
+
+  showPrivateConversation(
+    button.dataset.inboxUser,
+    button.dataset.inboxName
+  );
+});
+
+// ------------------------------------
 // SIGN IN / SIGN OUT
 // ------------------------------------
 
 $('authButton').addEventListener('click', async () => {
-  if (session && supabase) {
+  // Guests should be able to register without losing
+  // their anonymous identity and private message history.
+  if (isRegisteredSession() && supabase) {
     const { error } = await supabase.auth.signOut();
 
     if (error) {
@@ -552,7 +931,6 @@ $('authButton').addEventListener('click', async () => {
     }
 
     session = null;
-
     updateIdentity();
 
     if (activeRoom) {
@@ -569,8 +947,8 @@ $('authMode').addEventListener('click', () => {
   openAuth(authMode === 'signin' ? 'signup' : 'signin');
 });
 
-$('authForm').addEventListener('submit', async e => {
-  e.preventDefault();
+$('authForm').addEventListener('submit', async event => {
+  event.preventDefault();
 
   if (!supabase) {
     $('authMessage').textContent = 'Supabase is not configured.';
@@ -582,9 +960,23 @@ $('authForm').addEventListener('submit', async e => {
 
   $('authSubmit').disabled = true;
 
-  const result = authMode === 'signup'
-    ? await supabase.auth.signUp({ email, password })
-    : await supabase.auth.signInWithPassword({ email, password });
+  let result;
+
+  if (authMode === 'signup' && isAnonymousSession()) {
+    // Upgrade the anonymous guest account instead of
+    // creating a new identity. This preserves its messages.
+    result = await supabase.auth.updateUser({
+      email,
+      password
+    });
+  } else if (authMode === 'signup') {
+    result = await supabase.auth.signUp({ email, password });
+  } else {
+    result = await supabase.auth.signInWithPassword({
+      email,
+      password
+    });
+  }
 
   $('authSubmit').disabled = false;
 
@@ -595,11 +987,16 @@ $('authForm').addEventListener('submit', async e => {
 
   if (authMode === 'signup' && !result.data.session) {
     $('authMessage').textContent =
-      'Account created. Check your email to confirm, then sign in.';
+      'Account created. Check your email to confirm your address, then sign in.';
     return;
   }
 
-  session = result.data.session;
+  if (result.data.session) {
+    session = result.data.session;
+  } else if (result.data.user) {
+    const { data } = await supabase.auth.getSession();
+    session = data.session;
+  }
 
   $('authDialog').close();
 
@@ -607,7 +1004,10 @@ $('authForm').addEventListener('submit', async e => {
 
   if (activeRoom) {
     await trackPresence(activeRoom.id);
+    renderPresencePanel(activeRoom.id);
   }
+
+  subscribePrivateMessages();
 
   toast(authMode === 'signup'
     ? 'Account created. Welcome!'
@@ -630,8 +1030,8 @@ $('guestButton').addEventListener('click', () => {
   }
 });
 
-$('guestForm').addEventListener('submit', e => {
-  e.preventDefault();
+$('guestForm').addEventListener('submit', async event => {
+  event.preventDefault();
 
   guestName = $('guestName').value.trim().slice(0, 24);
 
@@ -639,13 +1039,14 @@ $('guestForm').addEventListener('submit', e => {
 
   localStorage.setItem('hs_guest_name', guestName);
 
+  if (!(await ensureGuestSession())) return;
+
   $('nameDialog').close();
 
   updateIdentity();
 
-  const pendingRoom = e.currentTarget.dataset.pendingRoom;
-
-  delete e.currentTarget.dataset.pendingRoom;
+  const pendingRoom = event.currentTarget.dataset.pendingRoom;
+  delete event.currentTarget.dataset.pendingRoom;
 
   toast(`Welcome, ${guestName}`);
 
@@ -659,7 +1060,7 @@ $('guestForm').addEventListener('submit', e => {
 // ------------------------------------
 
 $('createRoomButton').addEventListener('click', () => {
-  if (!session) {
+  if (!isRegisteredSession()) {
     toast('Please create an account and sign in to create a room.');
     openAuth('signup');
     return;
@@ -668,10 +1069,10 @@ $('createRoomButton').addEventListener('click', () => {
   $('createDialog').showModal();
 });
 
-$('createForm').addEventListener('submit', async e => {
-  e.preventDefault();
+$('createForm').addEventListener('submit', async event => {
+  event.preventDefault();
 
-  if (!supabase || !session) {
+  if (!supabase || !isRegisteredSession()) {
     $('createMessage').textContent = 'Please sign in first.';
     return;
   }
@@ -702,12 +1103,10 @@ $('createForm').addEventListener('submit', async e => {
   });
 
   renderRooms();
-
   ensurePresenceChannels();
 
   $('createDialog').close();
-
-  e.currentTarget.reset();
+  event.currentTarget.reset();
 
   toast('Your room is live!');
 
@@ -715,19 +1114,19 @@ $('createForm').addEventListener('submit', async e => {
 });
 
 // ------------------------------------
-// SEND MESSAGE
+// SEND PUBLIC MESSAGE
 // ------------------------------------
 
-$('messageForm').addEventListener('submit', async e => {
-  e.preventDefault();
+$('messageForm').addEventListener('submit', async event => {
+  event.preventDefault();
 
   const input = $('messageInput');
   const body = input.value.trim();
 
   if (!body || !activeRoom) return;
 
-  if (!supabase) {
-    toast('Chat is unavailable. Check your Supabase configuration.');
+  if (!supabase || !session?.user?.id) {
+    toast('Please join as a guest or sign in before sending messages.');
     return;
   }
 
@@ -736,14 +1135,13 @@ $('messageForm').addEventListener('submit', async e => {
     return;
   }
 
-  const sendButton =
-    e.currentTarget.querySelector('button[type="submit"]');
+  const button = event.currentTarget.querySelector('button[type="submit"]');
 
-  if (sendButton) sendButton.disabled = true;
+  if (button) button.disabled = true;
 
   const payload = {
     room_id: activeRoom.id,
-    user_id: session?.user?.id || null,
+    user_id: session.user.id,
     display_name: currentName(),
     body
   };
@@ -764,12 +1162,12 @@ $('messageForm').addEventListener('submit', async e => {
     console.error('Unexpected message error:', error);
     toast('Something went wrong while sending your message.');
   } finally {
-    if (sendButton) sendButton.disabled = false;
+    if (button) button.disabled = false;
   }
 });
 
 // ------------------------------------
-// CLOSE CHAT
+// CLOSE PUBLIC CHAT
 // ------------------------------------
 
 $('chatDialog').addEventListener('close', async () => {
@@ -784,7 +1182,6 @@ $('chatDialog').addEventListener('close', async () => {
   if (messageChannel && supabase) {
     const oldChannel = messageChannel;
     messageChannel = null;
-
     await supabase.removeChannel(oldChannel);
   }
 });
@@ -794,20 +1191,41 @@ $('closeChat').addEventListener('click', () => {
 });
 
 // ------------------------------------
+// CLOSE PRIVATE CHAT
+// ------------------------------------
+
+$('privateDialog').addEventListener('close', async () => {
+  activePrivateUser = null;
+
+  if (privateChannel && supabase) {
+    const oldChannel = privateChannel;
+    privateChannel = null;
+    await supabase.removeChannel(oldChannel);
+  }
+});
+
+// ------------------------------------
 // AUTH STATE CHANGES
 // ------------------------------------
 
 if (supabase) {
-  supabase.auth.onAuthStateChange((_event, s) => {
-    session = s;
+  supabase.auth.onAuthStateChange((_event, newSession) => {
+    session = newSession;
+
     updateIdentity();
 
     if (activeRoom) {
-      // Defer tracking outside the auth callback.
-      setTimeout(() => {
+      setTimeout(async () => {
         if (activeRoom) {
-          trackPresence(activeRoom.id);
+          await trackPresence(activeRoom.id);
+          renderPresencePanel(activeRoom.id);
         }
+      }, 0);
+    }
+
+    if (session?.user?.id) {
+      setTimeout(() => {
+        subscribePrivateMessages();
       }, 0);
     }
   });
@@ -818,8 +1236,6 @@ if (supabase) {
 // ------------------------------------
 
 window.addEventListener('beforeunload', () => {
-  // Supabase also removes presence automatically when
-  // the connection closes or the browser disconnects.
   if (activeRoom) {
     untrackPresence(activeRoom.id);
   }
@@ -835,6 +1251,10 @@ async function initializeApp() {
   await refreshSession();
   updateIdentity();
   await loadRooms();
+
+  if (session?.user?.id) {
+    subscribePrivateMessages();
+  }
 }
 
 initializeApp();
