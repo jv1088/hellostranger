@@ -1,3 +1,4 @@
+
 import { createClient } from '@supabase/supabase-js';
 
 const env = import.meta.env;
@@ -22,12 +23,12 @@ let messageChannel = null;
 let authMode = 'signin';
 let rooms = [];
 
-// One unique identity per browser tab/session.
-const presenceKey = `hs-${(
-  globalThis.crypto?.randomUUID?.() ||
-  `${Date.now()}-${Math.random().toString(36).slice(2)}`
-)}`;
+// Unique identity for each browser tab.
+const presenceKey = globalThis.crypto?.randomUUID
+  ? globalThis.crypto.randomUUID()
+  : `hs-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+// Presence channels, one per public room.
 const presenceChannels = new Map();
 const presenceData = new Map();
 const presenceSubscribed = new Set();
@@ -39,6 +40,10 @@ const icons = {
   India: '🌆',
   Australia: '☀️'
 };
+
+// ------------------------------------
+// GENERAL HELPERS
+// ------------------------------------
 
 function toast(message) {
   $('toast').textContent = message;
@@ -93,12 +98,19 @@ function getOnlineCount(roomId) {
 function renderPresencePanel(roomId) {
   if (!roomId || activeRoom?.id !== roomId) return;
 
+  const countElement = $('presenceCount');
+  const usersElement = $('presenceUsers');
+
+  if (!countElement || !usersElement) {
+    console.error('Presence HTML elements are missing.');
+    return;
+  }
+
   const users = getPresenceUsers(roomId);
 
-  $('presenceCount').textContent =
-    `${users.length} online`;
+  countElement.textContent = `${users.length} online`;
 
-  $('presenceUsers').innerHTML = users.length
+  usersElement.innerHTML = users.length
     ? users.map(user => `
         <span class="presence-user">
           <span class="presence-user-dot"></span>
@@ -111,16 +123,25 @@ function renderPresencePanel(roomId) {
 async function trackPresence(roomId) {
   const channel = presenceChannels.get(roomId);
 
-  if (!channel || !presenceSubscribed.has(roomId)) return;
+  if (!channel || !presenceSubscribed.has(roomId)) {
+    console.log('Presence not ready yet:', roomId);
+    return;
+  }
 
-  const { error } = await channel.track({
+  const visitor = {
     display_name: currentName(),
     user_id: session?.user?.id || null,
     online_at: new Date().toISOString()
-  });
+  };
+
+  console.log('Tracking visitor:', visitor);
+
+  const { error } = await channel.track(visitor);
 
   if (error) {
-    console.error('Presence tracking error:', error);
+    console.error('PRESENCE TRACK ERROR:', error);
+  } else {
+    console.log('PRESENCE TRACK SUCCESS:', visitor.display_name);
   }
 }
 
@@ -132,12 +153,16 @@ async function untrackPresence(roomId) {
   const { error } = await channel.untrack();
 
   if (error) {
-    console.error('Presence removal error:', error);
+    console.error('PRESENCE UNTRACK ERROR:', error);
+  } else {
+    console.log('PRESENCE UNTRACK SUCCESS:', roomId);
   }
 }
 
 function createPresenceChannel(room) {
   if (!supabase || presenceChannels.has(room.id)) return;
+
+  console.log('Creating Presence channel:', room.name);
 
   const channel = supabase.channel(
     `room-presence-${room.id}`,
@@ -154,31 +179,48 @@ function createPresenceChannel(room) {
     'presence',
     { event: 'sync' },
     () => {
-      presenceData.set(room.id, channel.presenceState());
+      const state = channel.presenceState();
 
-      // Update the online counts on the room cards.
+      console.log('PRESENCE SYNC:', room.name, state);
+
+      presenceData.set(room.id, state);
+
       renderRooms();
 
-      // Update the names inside the currently open room.
       if (activeRoom?.id === room.id) {
         renderPresencePanel(room.id);
       }
     }
   );
 
-channel.subscribe(async status => {
-  console.log('PRESENCE STATUS:', room.name, status);
+  channel.subscribe(async status => {
+    console.log('PRESENCE STATUS:', room.name, status);
 
-  if (status === 'SUBSCRIBED') {
-    presenceSubscribed.add(room.id);
-      // If this room is currently open, announce this visitor.
+    if (status === 'SUBSCRIBED') {
+      presenceSubscribed.add(room.id);
+
+      presenceData.set(room.id, channel.presenceState());
+
+      renderRooms();
+
       if (activeRoom?.id === room.id) {
         await trackPresence(room.id);
+        renderPresencePanel(room.id);
       }
     }
 
-    if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-      console.error(`Presence connection problem for ${room.name}:`, status);
+    if (
+      status === 'CHANNEL_ERROR' ||
+      status === 'TIMED_OUT' ||
+      status === 'CLOSED'
+    ) {
+      console.error(
+        'PRESENCE CONNECTION PROBLEM:',
+        room.name,
+        status
+      );
+
+      presenceSubscribed.delete(room.id);
     }
   });
 
@@ -219,13 +261,17 @@ function renderRooms() {
               <span class="room-emoji">${safe(r.emoji || icons[r.country] || '💬')}</span>
               <span class="room-location">${safe(r.city)}, ${safe(r.country)}</span>
             </div>
+
             <h3>${safe(r.name)}</h3>
+
             <p>${safe(r.description || 'A place to meet and talk.')}</p>
+
             <div class="room-bottom">
               <span class="room-members">
                 <span class="room-online-dot"></span>
                 ${onlineCount} online
               </span>
+
               <button class="join-link" data-room="${safe(r.id)}">
                 Join room ↗
               </button>
@@ -236,15 +282,19 @@ function renderRooms() {
     : '<div class="empty-state">No public rooms found. Try another search or create a new room.</div>';
 
   document.querySelectorAll('[data-room]').forEach(button => {
-    button.addEventListener('click', () => joinRoom(button.dataset.room));
+    button.addEventListener('click', () => {
+      joinRoom(button.dataset.room);
+    });
   });
 }
 
 async function loadRooms() {
   if (!supabase) {
     rooms = [];
+
     $('roomNote').textContent =
       'Supabase is not configured. Check your Vercel environment variables.';
+
     renderRooms();
     return;
   }
@@ -259,8 +309,12 @@ async function loadRooms() {
 
   if (error) {
     console.error('Room loading error:', error);
+
     rooms = [];
-    $('roomNote').textContent = `Unable to load rooms: ${error.message}`;
+
+    $('roomNote').textContent =
+      `Unable to load rooms: ${error.message}`;
+
     renderRooms();
     return;
   }
@@ -276,7 +330,7 @@ async function loadRooms() {
 
   renderRooms();
 
-  // Listen for presence in every public room.
+  // Subscribe to Presence in every public room.
   ensurePresenceChannels();
 }
 
@@ -295,6 +349,7 @@ async function refreshSession() {
   if (error) console.error('Session error:', error);
 
   session = data?.session || null;
+
   updateIdentity();
 }
 
@@ -302,7 +357,9 @@ function openAuth(mode = 'signin') {
   authMode = mode;
 
   $('authTitle').textContent =
-    mode === 'signin' ? 'Come on in.' : 'Create your account.';
+    mode === 'signin'
+      ? 'Come on in.'
+      : 'Create your account.';
 
   $('authSubtitle').textContent =
     mode === 'signin'
@@ -318,11 +375,12 @@ function openAuth(mode = 'signin') {
       : 'Already have an account? Sign in';
 
   $('authMessage').textContent = '';
+
   $('authDialog').showModal();
 }
 
 // ------------------------------------
-// CHATROOM
+// JOIN ROOM
 // ------------------------------------
 
 async function joinRoom(id) {
@@ -339,17 +397,16 @@ async function joinRoom(id) {
     return;
   }
 
-  // Leave the previous room's presence if switching rooms.
   if (activeRoom && activeRoom.id !== room.id) {
     await untrackPresence(activeRoom.id);
   }
 
   activeRoom = room;
 
-  // Make sure a presence channel exists for this room.
   createPresenceChannel(room);
 
   $('chatTitle').textContent = room.name;
+
   $('chatSubtitle').textContent =
     `${room.city}, ${room.country} · Be kind. Keep it welcoming.`;
 
@@ -357,14 +414,16 @@ async function joinRoom(id) {
     '<div class="empty-chat">Loading conversation...</div>';
 
   $('presenceCount').textContent = 'Connecting...';
+
   $('presenceUsers').innerHTML =
     '<span class="presence-empty">Connecting to room...</span>';
 
   $('chatDialog').showModal();
 
   if (messageChannel && supabase) {
-    await supabase.removeChannel(messageChannel);
+    const oldChannel = messageChannel;
     messageChannel = null;
+    await supabase.removeChannel(oldChannel);
   }
 
   if (!supabase) {
@@ -373,7 +432,8 @@ async function joinRoom(id) {
     return;
   }
 
-  // Announce this visitor in the selected room.
+  // Track immediately if already subscribed.
+  // Otherwise the SUBSCRIBED callback will track the visitor.
   await trackPresence(room.id);
 
   await loadMessages(room.id);
@@ -404,6 +464,10 @@ async function joinRoom(id) {
   renderPresencePanel(room.id);
 }
 
+// ------------------------------------
+// MESSAGES
+// ------------------------------------
+
 function appendMessage(m) {
   if (!m || !m.body) return;
 
@@ -420,6 +484,7 @@ function appendMessage(m) {
 
   const meta = document.createElement('div');
   meta.className = 'message-meta';
+
   meta.textContent =
     `${m.display_name || 'Guest'} · ${new Date(m.created_at).toLocaleTimeString([], {
       hour: 'numeric',
@@ -431,7 +496,9 @@ function appendMessage(m) {
   bubble.textContent = m.body;
 
   div.append(meta, bubble);
+
   messages.append(div);
+
   messages.scrollTop = messages.scrollHeight;
 }
 
@@ -445,8 +512,10 @@ async function loadMessages(roomId) {
 
   if (error) {
     console.error('Message loading error:', error);
+
     $('messages').innerHTML =
       `<div class="empty-chat">Unable to load messages: ${safe(error.message)}</div>`;
+
     return;
   }
 
@@ -455,6 +524,7 @@ async function loadMessages(roomId) {
   if (!data || !data.length) {
     $('messages').innerHTML =
       '<div class="empty-chat">No messages yet. Be the first to say hello.</div>';
+
     return;
   }
 
@@ -469,7 +539,7 @@ $('searchInput').addEventListener('input', renderRooms);
 $('countryFilter').addEventListener('change', renderRooms);
 
 // ------------------------------------
-// SIGN IN AND SIGN OUT
+// SIGN IN / SIGN OUT
 // ------------------------------------
 
 $('authButton').addEventListener('click', async () => {
@@ -482,7 +552,13 @@ $('authButton').addEventListener('click', async () => {
     }
 
     session = null;
+
     updateIdentity();
+
+    if (activeRoom) {
+      await trackPresence(activeRoom.id);
+    }
+
     toast('You have signed out.');
   } else {
     openAuth();
@@ -524,10 +600,11 @@ $('authForm').addEventListener('submit', async e => {
   }
 
   session = result.data.session;
+
   $('authDialog').close();
+
   updateIdentity();
 
-  // Refresh the name displayed in the active room.
   if (activeRoom) {
     await trackPresence(activeRoom.id);
   }
@@ -544,7 +621,10 @@ $('authForm').addEventListener('submit', async e => {
 $('guestButton').addEventListener('click', () => {
   if (guestName) {
     toast(`You're joining as ${guestName}`);
-    document.querySelector('#explore').scrollIntoView({ behavior: 'smooth' });
+
+    document.querySelector('#explore').scrollIntoView({
+      behavior: 'smooth'
+    });
   } else {
     $('nameDialog').showModal();
   }
@@ -560,14 +640,18 @@ $('guestForm').addEventListener('submit', e => {
   localStorage.setItem('hs_guest_name', guestName);
 
   $('nameDialog').close();
+
   updateIdentity();
 
   const pendingRoom = e.currentTarget.dataset.pendingRoom;
+
   delete e.currentTarget.dataset.pendingRoom;
 
   toast(`Welcome, ${guestName}`);
 
-  if (pendingRoom) joinRoom(pendingRoom);
+  if (pendingRoom) {
+    joinRoom(pendingRoom);
+  }
 });
 
 // ------------------------------------
@@ -618,17 +702,20 @@ $('createForm').addEventListener('submit', async e => {
   });
 
   renderRooms();
+
   ensurePresenceChannels();
 
   $('createDialog').close();
+
   e.currentTarget.reset();
 
   toast('Your room is live!');
+
   joinRoom(data.id);
 });
 
 // ------------------------------------
-// SEND A MESSAGE
+// SEND MESSAGE
 // ------------------------------------
 
 $('messageForm').addEventListener('submit', async e => {
@@ -649,7 +736,8 @@ $('messageForm').addEventListener('submit', async e => {
     return;
   }
 
-  const sendButton = e.currentTarget.querySelector('button[type="submit"]');
+  const sendButton =
+    e.currentTarget.querySelector('button[type="submit"]');
 
   if (sendButton) sendButton.disabled = true;
 
@@ -681,10 +769,9 @@ $('messageForm').addEventListener('submit', async e => {
 });
 
 // ------------------------------------
-// CLOSE CHAT AND REMOVE PRESENCE
+// CLOSE CHAT
 // ------------------------------------
 
-// This also runs if the visitor closes the chat with Escape.
 $('chatDialog').addEventListener('close', async () => {
   const roomId = activeRoom?.id;
 
@@ -697,6 +784,7 @@ $('chatDialog').addEventListener('close', async () => {
   if (messageChannel && supabase) {
     const oldChannel = messageChannel;
     messageChannel = null;
+
     await supabase.removeChannel(oldChannel);
   }
 });
@@ -706,10 +794,8 @@ $('closeChat').addEventListener('click', () => {
 });
 
 // ------------------------------------
-// FOOTER AND INITIALIZATION
+// AUTH STATE CHANGES
 // ------------------------------------
-
-$('year').textContent = new Date().getFullYear();
 
 if (supabase) {
   supabase.auth.onAuthStateChange((_event, s) => {
@@ -717,10 +803,33 @@ if (supabase) {
     updateIdentity();
 
     if (activeRoom) {
-      trackPresence(activeRoom.id);
+      // Defer tracking outside the auth callback.
+      setTimeout(() => {
+        if (activeRoom) {
+          trackPresence(activeRoom.id);
+        }
+      }, 0);
     }
   });
 }
+
+// ------------------------------------
+// PAGE CLEANUP
+// ------------------------------------
+
+window.addEventListener('beforeunload', () => {
+  // Supabase also removes presence automatically when
+  // the connection closes or the browser disconnects.
+  if (activeRoom) {
+    untrackPresence(activeRoom.id);
+  }
+});
+
+// ------------------------------------
+// INITIALIZE
+// ------------------------------------
+
+$('year').textContent = new Date().getFullYear();
 
 async function initializeApp() {
   await refreshSession();
