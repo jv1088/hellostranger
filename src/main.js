@@ -85,4 +85,10 @@ $('messageForm').addEventListener('submit',async e=>{e.preventDefault();const bo
 $('closeChat').addEventListener('click',()=>{$('chatDialog').close();if(messageChannel&&supabase){supabase.removeChannel(messageChannel);messageChannel=null}});
 $('year').textContent=new Date().getFullYear();
 if(supabase){supabase.auth.onAuthStateChange((_event,s)=>{session=s;updateIdentity()})}
-await refreshSession();updateIdentity();await loadRooms();
+async function initializeApp() {
+  await refreshSession();
+  updateIdentity();
+  await loadRooms();
+}
+
+initializeApp();
