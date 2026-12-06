@@ -1251,3 +1251,65 @@ button:disabled {
     animation-duration: .01ms !important;
   }
 }
+
+/* RIGHT-SIDE VERTICAL ONLINE USERS SIDEBAR */
+
+@media (min-width: 651px) {
+  .chat-modal {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 185px;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+
+  .chat-head {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .presence-panel {
+    grid-column: 2;
+    grid-row: 2 / 5;
+    border-bottom: 0;
+    border-left: 1px solid var(--line);
+    padding: 20px 13px;
+    overflow-y: auto;
+  }
+
+  .presence-heading {
+    flex-wrap: wrap;
+    line-height: 1.5;
+  }
+
+  .presence-count {
+    width: 100%;
+    margin-left: 16px;
+  }
+
+  .presence-users {
+    flex-direction: column;
+    align-items: flex-start;
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+
+  .presence-user {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .messages {
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+  }
+
+  .message-form {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .chat-disclaimer {
+    grid-column: 1;
+    grid-row: 4;
+  }
+}
