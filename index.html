@@ -40,7 +40,14 @@
 
     <div class="top-actions">
       <span id="identity" class="identity">Browsing as guest</span>
-      <button class="btn btn-quiet" id="authButton">Sign in</button>
+
+      <button class="btn btn-quiet" id="inboxButton" type="button">
+        ✉ Private Messages
+      </button>
+
+      <button class="btn btn-quiet" id="authButton" type="button">
+        Sign in
+      </button>
     </div>
 
   </header>
@@ -435,16 +442,13 @@
 
   </dialog>
 
-  <!-- CHATROOM DIALOG -->
+  <!-- PUBLIC CHATROOM DIALOG -->
 
   <dialog id="chatDialog" class="chat-modal">
-
-    <!-- CHAT HEADER -->
 
     <div class="chat-head">
 
       <div>
-
         <div class="eyebrow">PUBLIC CHATROOM</div>
 
         <h2 id="chatTitle">Room</h2>
@@ -452,7 +456,6 @@
         <small id="chatSubtitle">
           Be kind. Keep it welcoming.
         </small>
-
       </div>
 
       <button
@@ -491,7 +494,7 @@
 
     </div>
 
-    <!-- CHAT MESSAGES -->
+    <!-- PUBLIC CHAT MESSAGES -->
 
     <div id="messages" class="messages">
 
@@ -500,8 +503,6 @@
       </div>
 
     </div>
-
-    <!-- MESSAGE INPUT -->
 
     <form id="messageForm" class="message-form">
 
@@ -523,6 +524,102 @@
     <div class="chat-disclaimer">
       Please don't share personal or sensitive information in public rooms.
     </div>
+
+  </dialog>
+
+  <!-- PRIVATE MESSAGING DIALOG -->
+
+  <dialog id="privateDialog" class="private-modal">
+
+    <div class="private-head">
+
+      <div>
+        <div class="eyebrow">HELLOSTRANGER · PRIVATE</div>
+        <h2>Messages</h2>
+        <small>Your one-to-one conversations.</small>
+      </div>
+
+      <button
+        class="icon-button"
+        id="privateClose"
+        type="button"
+        aria-label="Close private messages"
+      >
+        ×
+      </button>
+
+    </div>
+
+    <!-- INBOX -->
+
+    <section id="inboxView" class="inbox-view">
+
+      <div class="private-section-heading">
+        <h3>Your conversations</h3>
+        <span>PRIVATE</span>
+      </div>
+
+      <div id="conversationList" class="conversation-list">
+        <div class="empty-chat">
+          No conversations yet. Select someone online to say hello.
+        </div>
+      </div>
+
+    </section>
+
+    <!-- PRIVATE CHAT -->
+
+    <section id="privateChatView" class="private-chat-view" hidden>
+
+      <div class="private-conversation-head">
+
+        <button
+          type="button"
+          class="back-inbox-button"
+          id="backToInbox"
+        >
+          ← Inbox
+        </button>
+
+        <h3 id="privateChatTitle">Conversation</h3>
+
+        <span class="private-secure-label">
+          <span class="presence-live-dot"></span>
+          Private conversation
+        </span>
+
+      </div>
+
+      <div id="privateMessages" class="private-messages">
+
+        <div class="empty-chat">
+          Say hello and start a private conversation.
+        </div>
+
+      </div>
+
+      <form id="privateMessageForm" class="private-message-form">
+
+        <input
+          id="privateMessageInput"
+          name="privateMessage"
+          maxlength="1000"
+          placeholder="Write a private message..."
+          autocomplete="off"
+          required
+        >
+
+        <button class="btn btn-primary" type="submit">
+          Send ↗
+        </button>
+
+      </form>
+
+      <div class="chat-disclaimer">
+        Private messages are visible only to the conversation participants.
+      </div>
+
+    </section>
 
   </dialog>
 
