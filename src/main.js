@@ -166,10 +166,11 @@ function createPresenceChannel(room) {
     }
   );
 
-  channel.subscribe(async status => {
-    if (status === 'SUBSCRIBED') {
-      presenceSubscribed.add(room.id);
+channel.subscribe(async status => {
+  console.log('PRESENCE STATUS:', room.name, status);
 
+  if (status === 'SUBSCRIBED') {
+    presenceSubscribed.add(room.id);
       // If this room is currently open, announce this visitor.
       if (activeRoom?.id === room.id) {
         await trackPresence(room.id);
