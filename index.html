@@ -1,4 +1,4 @@
-
+```html
 <!doctype html>
 <html lang="en">
 <head>
@@ -16,6 +16,7 @@
     rel="stylesheet"
   >
 
+  <!-- Main stylesheet -->
   <link rel="stylesheet" href="/style.css" />
 </head>
 
@@ -24,10 +25,7 @@
   <div class="ambient ambient-one"></div>
   <div class="ambient ambient-two"></div>
 
-  <!-- HEADER -->
-
   <header class="topbar">
-
     <a class="brand" href="#">
       <span class="brand-mark">h<span>!</span></span>
       <span>HelloStranger</span>
@@ -49,17 +47,11 @@
         Sign in
       </button>
     </div>
-
   </header>
 
   <main>
-
-    <!-- HERO SECTION -->
-
     <section class="hero">
-
       <div class="hero-copy">
-
         <div class="eyebrow">
           <span class="pulse"></span>
           REAL PEOPLE. LOCAL CONVERSATIONS.
@@ -76,7 +68,6 @@
         </p>
 
         <div class="hero-actions">
-
           <a class="btn btn-primary" href="#explore">
             Explore chatrooms <span>↗</span>
           </a>
@@ -84,11 +75,9 @@
           <button class="btn btn-outline" id="guestButton">
             Join as a guest
           </button>
-
         </div>
 
         <div class="social-proof">
-
           <div class="avatar-stack">
             <i>J</i>
             <i>M</i>
@@ -96,16 +85,11 @@
             <i>+</i>
           </div>
 
-          <span>
-            A little corner of the internet that feels human.
-          </span>
-
+          <span>A little corner of the internet that feels human.</span>
         </div>
-
       </div>
 
       <div class="hero-art">
-
         <div class="orbit orbit-a"></div>
         <div class="orbit orbit-b"></div>
 
@@ -139,38 +123,23 @@
             <small>Start with a hello</small>
           </div>
         </div>
-
       </div>
-
     </section>
 
-    <!-- EXPLORE ROOMS -->
-
     <section class="explore-section" id="explore">
-
       <div class="section-heading">
-
         <div>
-
-          <div class="eyebrow">
-            YOUR WORLD, ONE ROOM AT A TIME
-          </div>
-
-          <h2>
-            Find your kind of <span>conversation.</span>
-          </h2>
-
+          <div class="eyebrow">YOUR WORLD, ONE ROOM AT A TIME</div>
+          <h2>Find your kind of <span>conversation.</span></h2>
         </div>
 
         <div class="online-pill">
           <span class="pulse"></span>
           Open communities
         </div>
-
       </div>
 
       <div class="filters">
-
         <label class="searchbox">
           <span>⌕</span>
           <input
@@ -193,7 +162,6 @@
         <button class="btn btn-dark" id="createRoomButton">
           ＋ Create a room
         </button>
-
       </div>
 
       <div id="roomGrid" class="room-grid">
@@ -203,21 +171,13 @@
       <p class="section-footnote" id="roomNote">
         Choose a room and say hello. You can browse before creating an account.
       </p>
-
     </section>
 
-    <!-- HOW IT WORKS -->
-
     <section class="how-section" id="how">
-
       <div class="eyebrow">SIMPLE BY DESIGN</div>
-
-      <h2>
-        Less scrolling. <span>More connecting.</span>
-      </h2>
+      <h2>Less scrolling. <span>More connecting.</span></h2>
 
       <div class="steps">
-
         <article>
           <b>01</b>
           <h3>Find your place</h3>
@@ -235,17 +195,11 @@
           <h3>Make it a good one</h3>
           <p>Be curious, be kind, and meet someone new.</p>
         </article>
-
       </div>
-
     </section>
-
   </main>
 
-  <!-- FOOTER -->
-
   <footer>
-
     <a class="brand" href="#">
       <span class="brand-mark">h<span>!</span></span>
       <span>HelloStranger</span>
@@ -253,383 +207,14 @@
 
     <span>Made for conversations, not followers.</span>
 
-    <span>
-      © <span id="year"></span> HelloStranger
-    </span>
-
+    <span>© <span id="year"></span> HelloStranger</span>
   </footer>
 
-  <!-- SIGN IN / SIGN UP DIALOG -->
-
+  <!-- SIGN IN / SIGN UP -->
   <dialog id="authDialog" class="modal">
-
     <form method="dialog" class="modal-close">
       <button aria-label="Close">×</button>
     </form>
 
     <div class="modal-content">
-
       <div class="eyebrow">WELCOME TO HELLOSTRANGER</div>
-
-      <h2 id="authTitle">Come on in.</h2>
-
-      <p id="authSubtitle">
-        Sign in or create an account to keep your conversations connected.
-      </p>
-
-      <form id="authForm">
-
-        <label>
-          Email
-          <input
-            type="email"
-            id="email"
-            name="email"
-            required
-            autocomplete="email"
-            placeholder="you@example.com"
-          >
-        </label>
-
-        <label>
-          Password
-          <input
-            type="password"
-            id="password"
-            name="password"
-            required
-            minlength="6"
-            autocomplete="current-password"
-            placeholder="At least 6 characters"
-          >
-        </label>
-
-        <button
-          class="btn btn-primary full"
-          id="authSubmit"
-          type="submit"
-        >
-          Sign in
-        </button>
-
-      </form>
-
-      <button class="text-button" id="authMode">
-        New here? Create an account
-      </button>
-
-      <div id="authMessage" class="form-message"></div>
-
-    </div>
-
-  </dialog>
-
-  <!-- GUEST NAME DIALOG -->
-
-  <dialog id="nameDialog" class="modal">
-
-    <form method="dialog" class="modal-close">
-      <button aria-label="Close">×</button>
-    </form>
-
-    <div class="modal-content">
-
-      <div class="eyebrow">MAKE YOUR INTRODUCTION</div>
-
-      <h2>What should we call you?</h2>
-
-      <p>
-        Choose a display name to join public conversations as a guest.
-      </p>
-
-      <form id="guestForm">
-
-        <label>
-          Display name
-          <input
-            id="guestName"
-            name="guestName"
-            maxlength="24"
-            required
-            autocomplete="nickname"
-            placeholder="e.g. CuriousMaple"
-          >
-        </label>
-
-        <button class="btn btn-primary full" type="submit">
-          Continue as guest
-        </button>
-
-      </form>
-
-    </div>
-
-  </dialog>
-
-  <!-- CREATE ROOM DIALOG -->
-
-  <dialog id="createDialog" class="modal">
-
-    <form method="dialog" class="modal-close">
-      <button aria-label="Close">×</button>
-    </form>
-
-    <div class="modal-content">
-
-      <div class="eyebrow">GROW THE COMMUNITY</div>
-
-      <h2>Create a room.</h2>
-
-      <p>Give people a place to meet and talk.</p>
-
-      <form id="createForm">
-
-        <label>
-          Room name
-          <input
-            id="newRoomName"
-            name="roomName"
-            maxlength="48"
-            required
-            placeholder="e.g. Toronto After Hours"
-          >
-        </label>
-
-        <label>
-          Country
-
-          <select id="newRoomCountry" name="country" required>
-            <option value="">Choose a country</option>
-            <option>Canada</option>
-            <option>United States</option>
-            <option>United Kingdom</option>
-            <option>India</option>
-            <option>Australia</option>
-          </select>
-
-        </label>
-
-        <label>
-          City
-          <input
-            id="newRoomCity"
-            name="city"
-            maxlength="48"
-            required
-            placeholder="e.g. Toronto"
-          >
-        </label>
-
-        <label>
-          Short description
-          <input
-            id="newRoomDescription"
-            name="description"
-            maxlength="100"
-            placeholder="What's this room about?"
-          >
-        </label>
-
-        <button class="btn btn-primary full" type="submit">
-          Create room
-        </button>
-
-      </form>
-
-      <div id="createMessage" class="form-message"></div>
-
-    </div>
-
-  </dialog>
-
-  <!-- PUBLIC CHATROOM DIALOG -->
-
-  <dialog id="chatDialog" class="chat-modal">
-
-    <div class="chat-head">
-
-      <div>
-        <div class="eyebrow">PUBLIC CHATROOM</div>
-
-        <h2 id="chatTitle">Room</h2>
-
-        <small id="chatSubtitle">
-          Be kind. Keep it welcoming.
-        </small>
-      </div>
-
-      <button
-        class="icon-button"
-        id="closeChat"
-        aria-label="Close"
-      >
-        ×
-      </button>
-
-    </div>
-
-    <!-- LIVE ONLINE PRESENCE -->
-
-    <div class="presence-panel">
-
-      <div class="presence-heading">
-
-        <span class="presence-live-dot"></span>
-
-        <strong>PEOPLE IN THIS ROOM</strong>
-
-        <span id="presenceCount" class="presence-count">
-          Connecting...
-        </span>
-
-      </div>
-
-      <div id="presenceUsers" class="presence-users">
-
-        <span class="presence-empty">
-          Connecting to room...
-        </span>
-
-      </div>
-
-    </div>
-
-    <!-- PUBLIC CHAT MESSAGES -->
-
-    <div id="messages" class="messages">
-
-      <div class="empty-chat">
-        Say hello and get the conversation started.
-      </div>
-
-    </div>
-
-    <form id="messageForm" class="message-form">
-
-      <input
-        id="messageInput"
-        name="message"
-        maxlength="1000"
-        placeholder="Write a message..."
-        autocomplete="off"
-        required
-      >
-
-      <button class="btn btn-primary" type="submit">
-        Send ↗
-      </button>
-
-    </form>
-
-    <div class="chat-disclaimer">
-      Please don't share personal or sensitive information in public rooms.
-    </div>
-
-  </dialog>
-
-  <!-- PRIVATE MESSAGING DIALOG -->
-
-  <dialog id="privateDialog" class="private-modal">
-
-    <div class="private-head">
-
-      <div>
-        <div class="eyebrow">HELLOSTRANGER · PRIVATE</div>
-        <h2>Messages</h2>
-        <small>Your one-to-one conversations.</small>
-      </div>
-
-      <button
-        class="icon-button"
-        id="privateClose"
-        type="button"
-        aria-label="Close private messages"
-      >
-        ×
-      </button>
-
-    </div>
-
-    <!-- INBOX -->
-
-    <section id="inboxView" class="inbox-view">
-
-      <div class="private-section-heading">
-        <h3>Your conversations</h3>
-        <span>PRIVATE</span>
-      </div>
-
-      <div id="conversationList" class="conversation-list">
-        <div class="empty-chat">
-          No conversations yet. Select someone online to say hello.
-        </div>
-      </div>
-
-    </section>
-
-    <!-- PRIVATE CHAT -->
-
-    <section id="privateChatView" class="private-chat-view" hidden>
-
-      <div class="private-conversation-head">
-
-        <button
-          type="button"
-          class="back-inbox-button"
-          id="backToInbox"
-        >
-          ← Inbox
-        </button>
-
-        <h3 id="privateChatTitle">Conversation</h3>
-
-        <span class="private-secure-label">
-          <span class="presence-live-dot"></span>
-          Private conversation
-        </span>
-
-      </div>
-
-      <div id="privateMessages" class="private-messages">
-
-        <div class="empty-chat">
-          Say hello and start a private conversation.
-        </div>
-
-      </div>
-
-      <form id="privateMessageForm" class="private-message-form">
-
-        <input
-          id="privateMessageInput"
-          name="privateMessage"
-          maxlength="1000"
-          placeholder="Write a private message..."
-          autocomplete="off"
-          required
-        >
-
-        <button class="btn btn-primary" type="submit">
-          Send ↗
-        </button>
-
-      </form>
-
-      <div class="chat-disclaimer">
-        Private messages are visible only to the conversation participants.
-      </div>
-
-    </section>
-
-  </dialog>
-
-  <!-- TOAST NOTIFICATIONS -->
-
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-  <!-- MAIN JAVASCRIPT -->
-
-  <script type="module" src="/src/main.js"></script>
-
-</body>
-</html>
