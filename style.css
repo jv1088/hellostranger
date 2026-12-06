@@ -1,5 +1,6 @@
+```css
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap');
-import './style.css';
+
 :root {
   --ink: #172033;
   --muted: #778197;
@@ -1312,6 +1313,7 @@ button:disabled {
     grid-row: 4;
   }
 }
+
 /* =========================================
    PRIVATE MESSAGING
 ========================================= */
@@ -1579,100 +1581,4 @@ button:disabled {
   display: flex;
   gap: 10px;
   border-top: 1px solid var(--line);
-  background: white;
-}
-
-.private-message-form input {
-  flex: 1;
-  min-width: 0;
-  height: 45px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  outline: none;
-  background: #fbfbfd;
-  color: var(--ink);
-  font-size: 12px;
-}
-
-.private-message-form input:focus {
-  border-color: #a79af5;
-  box-shadow: 0 0 0 3px #7564ed18;
-}
-
-.private-message-form button {
-  flex: 0 0 auto;
-}
-
-.private-modal .chat-disclaimer {
-  flex: 0 0 auto;
-  padding: 0 15px 13px;
-  background: white;
-}
-
-/* PRIVATE MESSAGING — MOBILE */
-
-@media (max-width: 650px) {
-  .private-modal {
-    width: calc(100% - 16px);
-    height: calc(100dvh - 24px);
-    max-height: none;
-    border-radius: 16px;
-  }
-
-  .private-head {
-    padding: 16px;
-  }
-
-  .inbox-view {
-    padding: 16px;
-  }
-
-  .inbox-conversation {
-    padding: 12px;
-    gap: 10px;
-  }
-
-  .inbox-avatar {
-    width: 38px;
-    height: 38px;
-    flex-basis: 38px;
-  }
-
-  .private-conversation-head {
-    padding: 11px;
-    gap: 8px;
-  }
-
-  .private-secure-label {
-    font-size: 8px;
-  }
-
-  .private-messages {
-    padding: 15px;
-  }
-
-  .private-message {
-    max-width: 88%;
-  }
-
-  .private-message-form {
-    padding: 11px;
-    gap: 7px;
-  }
-
-  .private-message-form input {
-    height: 43px;
-    padding: 0 10px;
-  }
-
-  .private-message-form .btn {
-    padding: 10px 13px;
-  }
-}
-
-@media (max-width: 380px) {
-  .private-secure-label {
-    display: none;
-  }
-}
+  background: white
